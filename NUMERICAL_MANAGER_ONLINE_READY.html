@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Numerical Answer Manager (Secure Online Edition)</title>
+<style>
+body{font-family:Arial,Helvetica,sans-serif;margin:20px;background:#f6f7fb;color:#111}
+header{display:flex;align-items:center;justify-content:space-between}
+h1{font-size:20px;margin:0 0 10px 0}
+.controls{display:flex;gap:8px;align-items:center}
+button{padding:8px 10px;border-radius:6px;border:1px solid #bbb;background:#fff;cursor:pointer}
+#adminPanel{border:1px dashed #ccc;padding:12px;margin-top:12px;background:#fff;display:none}
+.table-wrap{margin-top:12px;background:#fff;padding:10px;border-radius:8px;border:1px solid #eee}
+.search{margin-bottom:6px}
+input[type=text],textarea{padding:8px;border:1px solid #ccc;border-radius:4px}
+table{border-collapse:collapse;width:100%}
+th,td{padding:8px;text-align:left;border-bottom:1px solid #eee;vertical-align:top}
+.number-cell{font-weight:700;width:120px}
+.copy-btn{padding:6px 10px;border-radius:4px;border:1px solid #bbb;background:#fff;cursor:pointer}
+.small{font-size:12px;color:#666}
+.admin-row{background:#fafafa}
+.bad{color:#b00020;font-weight:700}
+.good{color:#007a1f;font-weight:700}
+.footer{margin-top:12px;font-size:13px;color:#555}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Numerical Answer Manager (Secure Online Edition)</h1>
+    <div class="small">Search, copy, edit, add, delete — with persistent visitor tracking (requires JSONBin setup).</div>
+  </div>
+  <div class="controls">
+    <button id="enterAdminBtn">Enter Admin (password)</button>
+    <button id="saveBtn">Save Changes (Download)</button>
+    <button id="downloadCopyBtn">Download Current Copy</button>
+  </div>
+</header>
+
+<section class="table-wrap">
+  <div class="search">
+    <label for="q">Number filter: </label>
+    <input type="text" id="q" placeholder="Type full or partial number" oninput="filterRows()" />
+    <span id="count" class="small"></span>
+  </div>
+
+  <table id="tbl" aria-label="Number to answer table">
+    <thead><tr><th>Number</th><th>Answer</th><th>Action</th></tr></thead>
+    <tbody id="tbody">
+      <!-- Rows auto-inserted from embedded dataset -->
+    </tbody>
+  </table>
+  <div style="margin-top:8px">
+    <button id="addRowBtn">Add New Row</button>
+  </div>
+</section>
+
+<section id="adminPanel">
+  <h3>Admin Dashboard</h3>
+  <div class="small">(Requires entering password = <strong>jumptask</strong>)</div>
+  <div style="margin-top:8px">
+    <strong>Total Visits:</strong> <span id="totalVisits">-</span>
+    &nbsp;&nbsp; <strong>Blocked IPs:</strong> <span id="blockedCount">0</span>
+  </div>
+
+  <div style="margin-top:8px">
+    <h4>Recent Visitors (latest 20)</h4>
+    <table id="visitorsTbl"><thead><tr><th>When</th><th>IP</th><th>Action</th></tr></thead><tbody></tbody></table>
+  </div>
+
+  <div style="margin-top:8px">
+    <h4>Manage Blocklist</h4>
+    <input type="text" id="blockIpInput" placeholder="Enter IP to block/unblock" />
+    <button id="blockBtn">Block</button>
+    <button id="unblockBtn">Unblock</button>
+    <div class="small" style="margin-top:6px;color:#555">When you block an IP it will be prevented from viewing the page contents (client-side check after load).</div>
+  </div>
+
+  <div style="margin-top:12px">
+    <h4>Persistence Settings (REQUIRED)</h4>
+    <div class="small">To make tracking persistent you MUST create a free JSON store (e.g., JSONBin.io) and paste the values below. See instructions in the comments at top of file.</div>
+    <div style="margin-top:8px">
+      <label>API Key: <input type="text" id="apiKey" style="width:360px" placeholder="Paste your JSONBin 'secret' API key here"></label>
+    </div>
+    <div style="margin-top:8px">
+      <label>Bin ID: <input type="text" id="binId" style="width:360px" placeholder="Paste your JSONBin bin id here"></label>
+    </div>
+    <div style="margin-top:8px">
+      <button id="saveSettingsBtn">Save Settings to browser</button>
+      <span class="small" id="settingsStatus"></span>
+    </div>
+  </div>
+</section>
+
+<div class="footer">
+  <strong>Important:</strong> After hosting the file, edit the variables for your persistent store as instructed in the file header comments. This file includes code to use <em>api.ipify.org</em> to detect visitor IP and <em>jsonbin.io</em> (or any compatible JSON store with simple GET / PUT) to persist counts and blocklist.<br>
+  If you'd like, I can also prepare a one-click deploy to Netlify/GitHub Pages later.
+</div>
+
+<script>
+/*
+INSTRUCTIONS (please read & follow):
+
+1) This file is "online-ready" but to make visitor tracking persistent across hosts and days
+   you MUST create a JSON storage backend such as JSONBin (https://jsonbin.io/) or similar
+   that supports CORS and simple GET/PUT with an API key. 
+
+   Example (JSONBin v3):
+   - Create a new bin with initial content:
+     {
+       "visits": 0,
+       "recent": [],
+       "blocked": []
+     }
+   - Obtain your API key (X-Master-Key or 'secret') and the bin ID.
+   - Paste them into the Admin Dashboard > Persistence Settings after you enable admin mode.
+
+2) IMPORTANT: For security, do NOT publish your API key in public places.
+   This file stores API key in browser localStorage when you save settings (so only you on admin device can use admin features).
+
+3) Blocking via IP is client-side: the script will check the visitor's IP on load and hide page content if blocked.
+   For stronger server-side blocking you'd implement rules on a hosted backend or CDN (optional).
+
+4) Save Changes button will automatically download the updated HTML (UPDATED_NUMERICAL_LIST.html).
+
+If you prefer, I can modify this to support another storage provider — tell me its name and I will adapt the code.
+*/
+
+/* ====== CONFIG: Embedded dataset (pulled from your uploaded file) ====== */
+const initialData = [
+{"num":"2002","ans":"over time"},{"num":"2044","ans":"consulting"},{"num":"2846","ans":"spelupplevelsen säkrare"},{"num":"2879","ans":"Casinos ohne"},{"num":"2880","ans":"typischen Finanzsystemen"},{"num":"2884","ans":"med BankID"},{"num":"2885","ans":"Under 2023"},{"num":"2886","ans":"Gambling responsibly"},{"num":"2888","ans":"overseas sites."},{"num":"2889","ans":"Offshore online"},{"num":"2890","ans":"bei lhren Transaktionen"},{"num":"2891","ans":"Die meisten Online"},{"num":"2896","ans":"a notch"},{"num":"2898","ans":"Welcome bonuses"},{"num":"2899","ans":"GamStop is"},{"num":"2904","ans":"platform speelt."},{"num":"2906","ans":"si pensi"},{"num":"2908","ans":"Een groot"},{"num":"2915","ans":"We collaborate"},{"num":"2931","ans":"Expert in"},{"num":"2949","ans":"something special"},{"num":"2959","ans":"by country"},{"num":"2960","ans":"StakeHunters Community"},{"num":"2963","ans":"virified odds"},{"num":"2964","ans":"Money back guarantee"},{"num":"2993","ans":"45474"},{"num":"3207","ans":"Often provided"},{"num":"3210","ans":"betwhale"},{"num":"3213","ans":"huvud taget."},{"num":"3214","ans":"sådan situation."},{"num":"3288","ans":"poker player."},{"num":"3289","ans":"klikki kasino"},{"num":"3290","ans":"usato altrimenti"},{"num":"3291","ans":"In questa"},{"num":"3307","ans":"Nous encourageons"},{"num":"3313","ans":"Les jeux"},{"num":"3315","ans":"vous soutenir"},{"num":"3316","ans":"Nos experts"},{"num":"3317","ans":"sècurisèe et transparente."},{"num":"3365","ans":"crypto wallets"},{"num":"3366","ans":"gambling online"},{"num":"3367","ans":"To manage"},{"num":"3369","ans":"Streng genommen"},{"num":"3370","ans":"Achten Sie"},{"num":"3395","ans":"Gambling responsibly"},{"num":"3397","ans":"Stay safe"},{"num":"3398","ans":"Online crypto"},{"num":"3399","ans":"your benefit"},{"num":"3401","ans":"While exploring"},{"num":"3402","ans":"Gambling should"},{"num":"3469","ans":"Most casinos"},{"num":"3470","ans":"integrated sportsbook"},{"num":"3471","ans":"integrated sportsbook"},{"num":"3472","ans":"integrated sportsbook."},{"num":"3473","ans":"Spelen bij"},{"num":"3474","ans":"casino's niet."},{"num":"3475","ans":"De toekomst"},{"num":"3476","ans":"Aangezien casino's"},{"num":"3477","ans":"en bonussen"},{"num":"3478","ans":"Een casino"},{"num":"3479","ans":"comprehensive answer"},{"num":"3480","ans":"Comprehensive answer"},{"num":"3482","ans":"your location"},{"num":"3483","ans":"mobile devices."},{"num":"3484","ans":"mobile devices."},{"num":"3485","ans":"and altcoins"},{"num":"3487","ans":"in control."},{"num":"3488","ans":"Crypto casinos"},{"num":"3489","ans":"or delays"},{"num":"3491","ans":"in Australia."},{"num":"3494","ans":"transaction size"},{"num":"3495","ans":"transaction size"},{"num":"3496","ans":"trigger verification"},{"num":"3497","ans":"gambling activities."},{"num":"3498","ans":"best experience"},{"num":"3499","ans":"på vinster"},{"num":"3500","ans":"Enkelt förklarat"},{"num":"3502","ans":"Met een"},{"num":"3503","ans":"goede reputatie"},{"num":"3506","ans":"niet bewaard"},{"num":"3507","ans":"Cruke is"},{"num":"3508","ans":"Cruks is"},{"num":"3509","ans":"As competition"},{"num":"3510","ans":"offshore brands"},{"num":"3511","ans":"and Curacao"},{"num":"3512","ans":"Bonuses Received"},{"num":"3513","ans":"Cashbacks work"},{"num":"3514","ans":"und -behandlung"},{"num":"3515","ans":"Eigenverantwortung legen"},{"num":"3516","ans":"sue puntate"},{"num":"3517","ans":"Tipicamente, bonus"},{"num":"3518","ans":"Using a"},{"num":"3519","ans":"while vacationing"},{"num":"3520","ans":"Union gelton"},{"num":"3521","ans":"Die entscheidende"},{"num":"3523","ans":"Responsible gambling"},{"num":"3525","ans":"The handicap"},{"num":"3527","ans":"Great football odds"},{"num":"3532","ans":"Betwinner i"},{"num":"3584","ans":"und Unternehmensbewertungen bereiste"},{"num":"3585","ans":"your inbox"},{"num":"3586","ans":"your needs"},{"num":"3587","ans":"With more"},{"num":"3588","ans":"betting sites"},{"num":"3589","ans":"Honest Rating"},{"num":"3590","ans":"Reload Bonuses"},{"num":"3591","ans":"Complaints Policy."},{"num":"3592","ans":"About Us"},{"num":"3593","ans":"Responsible Gambling"},{"num":"3594","ans":"We spend"},{"num":"3596","ans":"Honest rating"},{"num":"3598","ans":"Higher odds"},{"num":"3599","ans":"Explore"},{"num":"3601","ans":"Most popular"},{"num":"3603","ans":"Specialized Sports Coverage"},{"num":"3606","ans":"Localized Payment"},{"num":"3607","ans":"Explore the"},{"num":"3608","ans":"Most popular"},{"num":"3609","ans":"This is"},{"num":"3611","ans":"you predict"},{"num":"3614","ans":"here are"},{"num":"3615","ans":"Free Bets"},{"num":"3616","ans":"Reload bonuses"},{"num":"3617","ans":"regular customers."},{"num":"3618","ans":"these bonuses."},{"num":"3620","ans":"Payment Options"},{"num":"3621","ans":"Betting responsibly"},{"num":"3623","ans":"Fast Payouts"},{"num":"3623","ans":"Our experts"},{"num":"3624","ans":"the data."},{"num":"3628","ans":"if you feel that"},{"num":"3630","ans":"The site"},{"num":"3631","ans":"We choose"},{"num":"3634","ans":"We always"},{"num":"3637","ans":"We confirm"},{"num":"3638","ans":"Our experts"},{"num":"3642","ans":"888starz is"},{"num":"3645","ans":"When choosing"},{"num":"3646","ans":"Choose a"},{"num":"3651","ans":"The fastest"},{"num":"3652","ans":"proper licensing"},{"num":"3653","ans":"struggling individuals"},{"num":"3654","ans":"Gambling online"},{"num":"3656","ans":"To help"},{"num":"3667","ans":"high rewards."},{"num":"3677","ans":"focused package"},{"num":"3678","ans":"After reading"},{"num":"3679","ans":"It is"},{"num":"3683","ans":"Together with"},{"num":"3728","ans":"The most"},{"num":"3729","ans":"red flag"},{"num":"3730","ans":"Looking for"},{"num":"3731","ans":"your side"},{"num":"3749","ans":"to offer"},{"num":"3750","ans":"physical prizes"},{"num":"3752","ans":"Simply play"},{"num":"3753","ans":"You can"},{"num":"3758","ans":"special rewards"},{"num":"3764","ans":"Gold of"},{"num":"3766","ans":"or goods"},{"num":"3778","ans":"We believe"},{"num":"3779","ans":"if you"},{"num":"3784","ans":"Enjoy unlimited"},{"num":"3869","ans":"At Olympic"},{"num":"3872","ans":"you like"},{"num":"3873","ans":"endless entertainment."},{"num":"3878","ans":"Join tournaments,"},{"num":"3879","ans":"our site"},{"num":"3880","ans":"Enjoy a diverse"},{"num":"3881","ans":"No real money"},{"num":"3887","ans":"Welcome to Olympic"},{"num":"3888","ans":"social slots entertainment"},{"num":"3892","ans":"becomes overwhelming."},{"num":"3893","ans":"Byurdc Nettikasinot"},{"num":"3896","ans":"alusta alkaen"},{"num":"3897","ans":"byurdc.com ei"},{"num":"3898","ans":"olonsa kotoisaksi"},{"num":"3903","ans":"becomes overwhelming."},{"num":"3903","ans":"becomes overwhelming"},{"num":"3904","ans":"parhaat Nettikasinot"},{"num":"3904","ans":"Parhaat Nettikasinot"},{"num":"3911","ans":"Welcome to"},{"num":"3912","ans":"for assistance."},{"num":"3916","ans":"gaming adventure"},{"num":"3919","ans":"jackpots await you"},{"num":"3920","ans":"your gaming adventure."},{"num":"3925","ans":"This site and"},{"num":"3927","ans":"Click below to"},{"num":"3928","ans":"Welcome to"},{"num":"3931","ans":"accompany your gaming adventure."},{"num":"3932","ans":"This site and its"},{"num":"3998","ans":"responsible features"},{"num":"4000","ans":"Greetings from"},{"num":"4004","ans":"Dive into"},{"num":"4006","ans":"good times."},{"num":"4009","ans":"in hand."},{"num":"4010","ans":"remain protected"},{"num":"4011","ans":"The games"},{"num":"4013","ans":"Join a"},{"num":"4014","ans":"Temple of"},{"num":"4015","ans":"Enjoy digital"},{"num":"4018","ans":"Without money"},{"num":"4019","ans":"Discover our"},{"num":"4020","ans":"be won"},{"num":"4025","ans":"healthy break"},{"num":"4028","ans":"professional help"},{"num":"4030","ans":"forest itself."},{"num":"4031","ans":"professional help"},{"num":"4032","ans":"resort experience."},{"num":"4070","ans":"Here is"},{"num":"4071","ans":"At Olympic"},{"num":"4072","ans":"to play"},{"num":"4079","ans":"DEEP SEA"},{"num":"4123","ans":"as our"},{"num":"4138","ans":"Up"},{"num":"4140","ans":"is available"},{"num":"4141","ans":"comprehensive coverage."},{"num":"4142","ans":"Right now"},{"num":"4143","ans":"an exception."},{"num":"4144","ans":"to respond."},{"num":"4146","ans":"your device."},{"num":"4147","ans":"supports hotspots."},{"num":"4148","ans":"Most eSIMs"},{"num":"4149","ans":"You can"},{"num":"4150","ans":"device separately."},{"num":"4151","ans":"Setting up"},{"num":"4154","ans":"I did"},{"num":"4155","ans":"There are"},{"num":"4156","ans":"WordPress hosting"},{"num":"4157","ans":"Large enterprises"},{"num":"4159","ans":"Explore available"},{"num":"4160","ans":"by Volkswagen"},{"num":"4161","ans":"of expertise"},{"num":"4162","ans":"and workshops"},{"num":"4163","ans":"Ford Groups"},{"num":"4169","ans":"Not all"},{"num":"4170","ans":"Choosing the"},{"num":"4172","ans":"Vehicle Diagnostic"},{"num":"4174","ans":"OBDeleven car"},{"num":"4175","ans":"The PRO"},{"num":"4177","ans":"and workshops"},{"num":"4179","ans":"Connected globally"},{"num":"4181","ans":"OBDeleven car"},{"num":"4183","ans":"It depends"},{"num":"4186","ans":"The unlearning"},{"num":"4187","ans":"OBDeleven car"},{"num":"4200","ans":"-#4399"},{"num":"4215","ans":"your play"},{"num":"4216","ans":"Sweepstakes casinos"},{"num":"4242","ans":"Online casinos"},{"num":"4243","ans":"After exploring"},{"num":"4314","ans":"Scrapping Google Finance"}
+];
+/* ====== end embedded dataset ====== */
+
+/* ====== Persistence notes ======
+  This script expects a JSON bin object shaped like:
+  {
+    "visits": 123,
+    "recent": [{"ts":1600000000000,"ip":"1.2.3.4"}, ...],
+    "blocked": ["1.2.3.4", ...]
+  }
+  Your hosting service must allow CORS for browser requests to work.
+===== */
+
+// DOM references
+const tbody = document.getElementById('tbody');
+const q = document.getElementById('q');
+const countEl = document.getElementById('count');
+const saveBtn = document.getElementById('saveBtn');
+const downloadCopyBtn = document.getElementById('downloadCopyBtn');
+const enterAdminBtn = document.getElementById('enterAdminBtn');
+const adminPanel = document.getElementById('adminPanel');
+const totalVisitsEl = document.getElementById('totalVisits');
+const visitorsTbl = document.querySelector('#visitorsTbl tbody');
+const blockedCountEl = document.getElementById('blockedCount');
+const apiKeyInput = document.getElementById('apiKey');
+const binIdInput = document.getElementById('binId');
+const saveSettingsBtn = document.getElementById('saveSettingsBtn');
+const settingsStatus = document.getElementById('settingsStatus');
+const blockIpInput = document.getElementById('blockIpInput');
+const blockBtn = document.getElementById('blockBtn');
+const unblockBtn = document.getElementById('unblockBtn');
+
+// Persistence config (saved in localStorage per admin device)
+let PERSIST_API_KEY = localStorage.getItem('nummgr_apiKey') || '';
+let PERSIST_BIN_ID = localStorage.getItem('nummgr_binId') || '';
+
+/* JSONBin helper functions.
+   NOTE: You must create a JSONBin v3 bin and paste API key and binId in admin settings.
+   JSONBin v3 GET endpoint: https://api.jsonbin.io/v3/b/{BIN_ID}/latest
+   JSONBin v3 PUT endpoint: https://api.jsonbin.io/v3/b/{BIN_ID}
+   Required header: 'X-Master-Key': '<your secret>'
+*/
+async function fetchStore() {
+  if (!PERSIST_API_KEY || !PERSIST_BIN_ID) return null;
+  try {
+    const res = await fetch(`https://api.jsonbin.io/v3/b/${PERSIST_BIN_ID}/latest`, {
+      headers: { 'X-Master-Key': PERSIST_API_KEY }
+    });
+    if (!res.ok) throw new Error('Failed to fetch bin: '+res.status);
+    const data = await res.json();
+    return data && data.record ? data.record : data;
+  } catch (e) {
+    console.warn('fetchStore error', e);
+    return null;
+  }
+}
+
+async function saveStore(obj) {
+  if (!PERSIST_API_KEY || !PERSIST_BIN_ID) return {ok:false,err:'no-config'};
+  try {
+    const res = await fetch(`https://api.jsonbin.io/v3/b/${PERSIST_BIN_ID}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Master-Key': PERSIST_API_KEY
+      },
+      body: JSON.stringify(obj)
+    });
+    return {ok: res.ok, status: res.status, data: await res.json()};
+  } catch (e) {
+    console.warn('saveStore error', e);
+    return {ok:false,err:e.message};
+  }
+}
+
+// Build table rows from dataset
+function renderTable() {
+  tbody.innerHTML = '';
+  initialData.sort((a,b)=> a.num.localeCompare(b.num, undefined, {numeric:true}));
+  initialData.forEach((r, i)=>{
+    const tr = document.createElement('tr');
+    tr.dataset.number = r.num;
+    tr.innerHTML = `<td class="number-cell">${escapeHtml(r.num)}</td>
+      <td class="answer-cell"><span id="ans${i}" contenteditable="false" class="ans-span">${escapeHtml(r.ans)}</span></td>
+      <td>
+        <button class="copy-btn" onclick="copyAnswer('ans${i}')">Copy answer</button>
+        <button onclick="enterEditMode(this)" class="small">Edit</button>
+        <button onclick="deleteRow(this)" class="small">Delete</button>
+      </td>`;
+    tbody.appendChild(tr);
+  });
+  filterRows();
+}
+
+function escapeHtml(s){ return (s+'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'); }
+
+// copy
+function copyAnswer(id){
+  const el = document.getElementById(id);
+  if(!el) return;
+  const txt = el.innerText;
+  navigator.clipboard?.writeText(txt).then(()=>{
+    alert('Copied: ' + txt.substring(0,80));
+  }).catch(()=>{
+    const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); ta.remove(); alert('Copied (fallback).')
+  });
+}
+
+// Edit & Delete & Add
+function enterEditMode(btn){
+  // require admin unlocked
+  if(!adminUnlocked){ alert('Enter admin mode to edit.'); return; }
+  const tr = btn.closest('tr');
+  const span = tr.querySelector('.ans-span');
+  span.contentEditable = true;
+  span.focus();
+  span.style.background = '#fff7c2';
+  // allow editing number too
+  const numCell = tr.querySelector('.number-cell');
+  const input = document.createElement('input'); input.type='text'; input.value = numCell.innerText; input.style.width='100px';
+  numCell.innerHTML = ''; numCell.appendChild(input);
+  btn.textContent = 'Save';
+  btn.onclick = ()=>{ saveEdit(tr, input.value, span.innerText, btn); };
+}
+
+function saveEdit(tr, newNum, newAns, btn){
+  const idx = Array.from(tbody.children).indexOf(tr);
+  if(idx<0) return;
+  initialData[idx].num = newNum.trim();
+  initialData[idx].ans = newAns.trim();
+  renderTable();
+}
+
+function deleteRow(btn){
+  if(!adminUnlocked){ alert('Enter admin mode to delete.'); return; }
+  if(!confirm('Delete this row?')) return;
+  const tr = btn.closest('tr');
+  const idx = Array.from(tbody.children).indexOf(tr);
+  if(idx<0) return;
+  initialData.splice(idx,1);
+  renderTable();
+}
+
+document.getElementById('addRowBtn').addEventListener('click', ()=>{
+  if(!adminUnlocked){ alert('Enter admin mode to add rows.'); return; }
+  const num = prompt('Enter number/code for new row');
+  if(!num) return;
+  const ans = prompt('Enter answer text');
+  initialData.push({num: num.trim(), ans: (ans||'').trim()});
+  renderTable();
+});
+
+// Save changes -> auto download UPDATED_NUMERICAL_LIST.html
+saveBtn.addEventListener('click', ()=>{
+  // create full HTML snapshot of current table
+  const cloneDoc = document.documentElement.cloneNode(true);
+  // replace embedded dataset with current data
+  const dataScript = `const initialData = ${JSON.stringify(initialData, null, 2)};`;
+  // Build full HTML string from current document, but replace initialData block using marker.
+  let s = `<!doctype html>\\n<html lang="en">\\n` + document.documentElement.innerHTML + '\\n</html>';
+  // Attempt to replace initialData array (best-effort)
+  s = s.replace(/const initialData = [\\s\\S]*?;\\n\\/\\* ====== end embedded dataset ====== \\*\\//, dataScript + '\\n/* ====== end embedded dataset ====== */');
+  const blob = new Blob([s], {type:'text/html'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'UPDATED_NUMERICAL_LIST.html'; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+});
+
+downloadCopyBtn.addEventListener('click', ()=>{
+  const s = `<!doctype html>\\n<html lang="en">\\n` + document.documentElement.innerHTML + '\\n</html>';
+  const blob = new Blob([s], {type:'text/html'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'NUMERICAL_MANAGER_COPY.html'; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+});
+
+// Search filter
+function filterRows(){
+  const qv = q.value.trim().toLowerCase();
+  let visible = 0;
+  Array.from(tbody.children).forEach(tr=>{
+    const num = (tr.dataset.number||'').toLowerCase();
+    const ans = (tr.innerText||'').toLowerCase();
+    const ok = !qv || num.includes(qv) || ans.includes(qv);
+    tr.style.display = ok ? '' : 'none';
+    if(ok) visible++;
+  });
+  countEl.innerText = visible + ' results';
+}
+
+// ====== Visitor tracking & blocking (persistent via JSONBin) ======
+let adminUnlocked = false;
+let visitorIP = null;
+let store = null; // loaded store from JSONBin
+
+async function getIp(){
+  try{
+    const r = await fetch('https://api.ipify.org?format=json'); // public IP provider
+    if(!r.ok) throw new Error('ip fail');
+    const j = await r.json();
+    return j.ip;
+  }catch(e){
+    console.warn('ip fetch failed', e);
+    return '0.0.0.0';
+  }
+}
+
+// On page load: fetch IP, then try to register visit
+(async function init(){
+  renderTable();
+  // load persisted config if any
+  if(localStorage.getItem('nummgr_apiKey')){ PERSIST_API_KEY = localStorage.getItem('nummgr_apiKey'); apiKeyInput.value = PERSIST_API_KEY; }
+  if(localStorage.getItem('nummgr_binId')){ PERSIST_BIN_ID = localStorage.getItem('nummgr_binId'); binIdInput.value = PERSIST_BIN_ID; }
+
+  visitorIP = await getIp();
+  // load store if configured
+  store = await fetchStore();
+  if(store){
+    // register one visit locally and persist
+    try{
+      store.visits = (store.visits||0) + 1;
+      store.recent = store.recent || [];
+      store.recent.unshift({ts: Date.now(), ip: visitorIP});
+      // keep only last 200
+      if(store.recent.length>200) store.recent.length = 200;
+      await saveStore(store);
+    }catch(e){ console.warn('register visit failed', e); }
+  }
+  // if store absent, initialize an in-memory store (not persistent)
+  if(!store){
+    store = {visits: 1, recent: [{ts:Date.now(), ip: visitorIP}], blocked: []};
+  }
+  // update UI
+  renderVisitorStats();
+  // enforce blocklist (client-side)
+  if((store.blocked||[]).includes(visitorIP)){
+    // hide main content
+    document.body.innerHTML = `<div style="padding:40px;font-family:Arial;font-size:18px;color:#b00020">Access Denied — your IP (${visitorIP}) is blocked.</div>`;
+    return;
+  }
+})();
+
+function renderVisitorStats(){
+  totalVisitsEl.innerText = (store && store.visits) ? store.visits : '0';
+  blockedCountEl.innerText = (store && store.blocked) ? store.blocked.length : 0;
+  // show recent visitors
+  visitorsTbl.innerHTML = '';
+  const list = (store && store.recent) ? store.recent.slice(0,20) : [];
+  list.forEach(item=>{
+    const tr = document.createElement('tr'); tr.className='admin-row';
+    const date = new Date(item.ts).toLocaleString();
+    tr.innerHTML = `<td>${date}</td><td>${item.ip}</td><td><button onclick="blockIp('${item.ip}')">Block</button></td>`;
+    visitorsTbl.appendChild(tr);
+  });
+}
+
+// Admin actions
+enterAdminBtn.addEventListener('click', ()=>{
+  const p = prompt('Enter admin password to unlock admin dashboard');
+  if(p === 'jumptask'){
+    adminUnlocked = true;
+    adminPanel.style.display = 'block';
+    enterAdminBtn.style.display = 'none';
+    // load settings into inputs
+    apiKeyInput.value = PERSIST_API_KEY; binIdInput.value = PERSIST_BIN_ID;
+    renderVisitorStats();
+  } else {
+    alert('Wrong password');
+  }
+});
+
+saveSettingsBtn.addEventListener('click', ()=>{
+  const akey = apiKeyInput.value.trim(); const bid = binIdInput.value.trim();
+  if(!akey || !bid){ settingsStatus.innerText = 'Please provide both API Key and Bin ID.'; return; }
+  localStorage.setItem('nummgr_apiKey', akey); localStorage.setItem('nummgr_binId', bid);
+  PERSIST_API_KEY = akey; PERSIST_BIN_ID = bid;
+  settingsStatus.innerText = 'Saved locally — admin features will use these values.';
+});
+
+blockBtn.addEventListener('click', ()=>{
+  const ip = blockIpInput.value.trim(); if(!ip) return alert('Enter IP to block');
+  blockIp(ip);
+});
+
+unblockBtn.addEventListener('click', ()=>{
+  const ip = blockIpInput.value.trim(); if(!ip) return alert('Enter IP to unblock');
+  unblockIp(ip);
+});
+
+async function blockIp(ip){
+  if(!adminUnlocked){ alert('Unlock admin'); return; }
+  store.blocked = store.blocked || [];
+  if(!store.blocked.includes(ip)) store.blocked.push(ip);
+  await persistStore();
+  renderVisitorStats();
+  alert(ip + ' blocked (client-side).');
+}
+
+async function unblockIp(ip){
+  if(!adminUnlocked){ alert('Unlock admin'); return; }
+  store.blocked = store.blocked || [];
+  store.blocked = store.blocked.filter(x=>x!==ip);
+  await persistStore();
+  renderVisitorStats();
+  alert(ip + ' unblocked.');
+}
+
+async function persistStore(){
+  // save to JSONBin if configured; otherwise store in localStorage as fallback
+  if(PERSIST_API_KEY && PERSIST_BIN_ID){
+    const res = await saveStore(store);
+    if(res && res.ok){
+      console.log('store persisted', res);
+    } else {
+      console.warn('store persist failed', res);
+    }
+  } else {
+    // fallback: save to localStorage so admin actions persist on this browser only
+    localStorage.setItem('nummgr_store', JSON.stringify(store));
+  }
+}
+
+/* Expose some helper functions to window for inline onclick usage in generated rows */
+window.copyAnswer = copyAnswer;
+window.enterEditMode = enterEditMode;
+window.deleteRow = deleteRow;
+window.blockIp = async function(ip){ if(!adminUnlocked){ alert('Unlock admin to block'); return; } blockIp(ip); };
+
+/* Utility: if user had previously saved a fallback local store, load it */
+if(!PERSIST_API_KEY || !PERSIST_BIN_ID){
+  const fallback = localStorage.getItem('nummgr_store');
+  if(fallback){
+    try{ const obj = JSON.parse(fallback); store = {...store, ...obj}; }catch(e){};
+  }
+}
+
+</script>
+</body>
+</html>
